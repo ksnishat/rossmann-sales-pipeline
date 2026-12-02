@@ -22,7 +22,7 @@ An **end-to-end Machine Learning solution** to predict **daily sales** for Rossm
 
 ---
 
-**At a glance** — MAE **796.33** · R² **0.851** · 129 unit tests · 13 CI jobs · HistGradientBoosting + MLflow + Plotly Dash
+**At a glance** — MAE **796.33** · R² **0.851** · 136 unit tests · 13 CI jobs · HistGradientBoosting + MLflow + Plotly Dash
 
 ### What it does
 
@@ -201,7 +201,7 @@ systems are *production-shaped*, not production-grade.
 
 | | |
 |---|---|
-| Unit tests | **129** (8 integration tests run against the live stack) |
+| Unit tests | **136** (8 integration tests run against the live stack) |
 | CI jobs | **11**: 3.10 + 3.11 matrix, ruff, mypy, Bandit, pip-audit, Trivy SARIF, Terraform validate, Docker build-and-serve, README-count check |
 
 ## Roadmap

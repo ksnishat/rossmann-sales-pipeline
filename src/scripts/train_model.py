@@ -1,4 +1,5 @@
-import argparse  # NEW: Allows us to pass settings from terminal
+import argparse
+import json
 import os
 
 import joblib
@@ -93,29 +94,23 @@ def train(n_estimators, max_depth):
         # must not fail an otherwise successful training job. Params and metrics
         # still reach the backend store over HTTP.
         try:
-            # MLflow serialises sklearn models with skops, which refuses to
-            # load HistGradientBoosting unless its predictor type is trusted.
-            # The model is produced by this process from this repository's own
-            # data, so the type is trusted explicitly rather than disabling the
-            # check wholesale. Without this the artifact is never uploaded and
-            # promotion falls back to the local candidate file.
-            mlflow.sklearn.log_model(
-                model,
-                "model",
-                skops_trusted_types=[
-                    "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"
-                ],
-            )
+            _log_model(model)
         except Exception as e:  # noqa: BLE001 - artifacts are optional
             print(f"MLflow artifact logging skipped ({e})")
 
         # Always write a local candidate. Promotion prefers the MLflow artifact
         # but falls back to this file, so a run whose artifacts could not be
-        # uploaded is still promotable.
+        # uploaded is still promotable. Every run overwrites the file, so the
+        # sidecar records which run it belongs to. Promotion only uses the file
+        # for that run; without the check it once served a different run's
+        # model under the best run's metrics.
         model_dir = os.getenv("ROSSMANN_MODEL_DIR", "models")
         os.makedirs(model_dir, exist_ok=True)
         joblib.dump(model, os.path.join(model_dir, "candidate_model.pkl"))
-        print(f"Candidate model written to {model_dir}/candidate_model.pkl")
+        run_id = mlflow.active_run().info.run_id
+        with open(os.path.join(model_dir, "candidate_model.json"), "w") as fh:
+            json.dump({"run_id": run_id, "mae": mae, "rmse": rmse, "r2": r2}, fh, indent=2)
+        print(f"Candidate model for run {run_id} written to {model_dir}/candidate_model.pkl")
 
         # 5. CAPTURE THE DRIFT BASELINE
         # Serving compares incoming requests against the distribution the model
@@ -126,6 +121,26 @@ def train(n_estimators, max_depth):
             print("Drift baseline saved to models/drift_baseline.json")
         except Exception as e:  # noqa: BLE001 - must not fail an otherwise good run
             print(f"Drift baseline capture failed ({e}); drift metrics will be unavailable")
+
+
+HGB_PREDICTOR = "sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"
+
+
+def _log_model(model) -> None:
+    """Log the model as the run's ``model`` artifact.
+
+    MLflow versions that serialise sklearn models with skops refuse to load
+    HistGradientBoosting unless its predictor type is trusted, so the type is
+    trusted explicitly. Versions without that option (for example 3.8, which
+    defaults to cloudpickle) reject the keyword with a TypeError, and every run
+    then lost its artifact. Retry without the keyword in that case.
+    """
+    import inspect
+
+    if "skops_trusted_types" in inspect.signature(mlflow.sklearn.log_model).parameters:
+        mlflow.sklearn.log_model(model, "model", skops_trusted_types=[HGB_PREDICTOR])
+    else:
+        mlflow.sklearn.log_model(model, "model")
 
 
 def _save_drift_baseline(X_train: pd.DataFrame, path: str) -> None:

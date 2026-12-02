@@ -4,7 +4,7 @@ Setup, configuration and troubleshooting. The [README](../README.md) covers what
 
 ## Running Tests
 ```bash
-uv run --frozen --extra dev python -m pytest tests/ -v   # 129 passed, 8 deselected
+uv run --frozen --extra dev python -m pytest tests/ -v   # 136 passed, 8 deselected
 ```
 
 The 8 skipped tests are integration tests that need the live docker stack. They
@@ -97,6 +97,19 @@ collapse the quantile bins and make PSI undefined.
 `dags/retraining_pipeline.py` runs weekly: retrain → promote the best MLflow run
 → reload the serving model → report drift. Promotion is a separate step from
 training so a bad run cannot reach production just by finishing.
+
+Promotion only serves a model that belongs to the run it selected. The model
+comes from the run's MLflow artifact, or from `models/candidate_model.pkl` only
+when `models/candidate_model.json` names that same run. A run whose model cannot
+be recovered is skipped, never stood in for by another run's file. Promotion
+records the served run in `models/production_model.json` and will not replace it
+with a run whose MAE is worse; pass `--force` to `promote_model.py` when the
+evaluation window itself has changed.
+
+Before this check, a best run without a logged artifact made promotion load
+whatever `candidate_model.pkl` the *latest* run had written. Under the Random
+Forest, that served MAE 1,589 while MLflow reported 876.
+`tests/test_promote_model.py` rebuilds that scenario.
 
 ```bash
 docker compose up -d postgres airflow-postgres airflow-webserver airflow-scheduler
