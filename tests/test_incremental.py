@@ -18,7 +18,12 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from src.scripts.incremental import (
+pytest.importorskip("pyarrow")
+
+import pyarrow as pa  # noqa: E402
+import pyarrow.parquet as pq  # noqa: E402
+
+from src.scripts.incremental import (  # noqa: E402
     DAILY_EXTRA_ARGS,
     DAILY_SELECT,
     SOURCE_COLUMNS,
@@ -26,6 +31,8 @@ from src.scripts.incremental import (
     extract_partitions,
     load_partitions,
     partition_path,
+    read_partition,
+    write_partition,
 )
 
 REPO = Path(__file__).resolve().parents[1]
@@ -39,29 +46,31 @@ class TestExtract:
     def test_writes_one_partition_per_day(self, tmp_path):
         counts = extract_partitions(SOURCE, tmp_path, "2015-01-05", "2015-01-07")
         assert set(counts) == {dt.date(2015, 1, 5), dt.date(2015, 1, 6), dt.date(2015, 1, 7)}
-        df = pd.read_csv(partition_path(tmp_path, dt.date(2015, 1, 6)), dtype=str)
+        df = read_partition(tmp_path, dt.date(2015, 1, 6))
         assert list(df.columns) == SOURCE_COLUMNS
+        assert partition_path(tmp_path, dt.date(2015, 1, 6)).endswith(
+            "/sales/sales_date=2015-01-06/part-0.parquet")
         assert set(df["Date"]) == {"2015-01-06"}
         assert len(df) == counts[dt.date(2015, 1, 6)] == 6
 
     def test_rerun_produces_identical_files(self, tmp_path):
         extract_partitions(SOURCE, tmp_path, "2015-01-05", "2015-01-06")
-        first = partition_path(tmp_path, dt.date(2015, 1, 5)).read_bytes()
+        first = Path(partition_path(tmp_path, dt.date(2015, 1, 5))).read_bytes()
         extract_partitions(SOURCE, tmp_path, "2015-01-05", "2015-01-06")
-        assert partition_path(tmp_path, dt.date(2015, 1, 5)).read_bytes() == first
+        assert Path(partition_path(tmp_path, dt.date(2015, 1, 5))).read_bytes() == first
 
     def test_keeps_values_exactly_as_delivered(self, tmp_path):
-        """No type coercion in the landing zone: StateHoliday stays text."""
+        """No type coercion in the landing zone: every column is stored as text."""
         extract_partitions(SOURCE, tmp_path, "2015-01-01", "2015-01-01")
-        df = pd.read_csv(partition_path(tmp_path, FIRST), dtype=str, keep_default_na=False)
-        assert set(df["StateHoliday"]) == {"a"}
+        assert set(read_partition(tmp_path, FIRST)["StateHoliday"]) == {"a"}
+        schema = pq.read_schema(partition_path(tmp_path, FIRST))
+        assert all(t == pa.string() for t in schema.types)
 
     def test_day_without_rows_gets_an_empty_partition(self, tmp_path):
         counts = extract_partitions(SOURCE, tmp_path, "2015-12-01", "2015-12-01")
-        path = partition_path(tmp_path, dt.date(2015, 12, 1))
         assert counts[dt.date(2015, 12, 1)] == 0
-        assert path.exists()
-        assert list(pd.read_csv(path).columns) == SOURCE_COLUMNS
+        empty = read_partition(tmp_path, dt.date(2015, 12, 1))
+        assert len(empty) == 0 and list(empty.columns) == SOURCE_COLUMNS
 
     def test_leaves_no_temporary_files(self, tmp_path):
         extract_partitions(SOURCE, tmp_path, "2015-01-01", "2015-01-10")
@@ -83,7 +92,20 @@ def test_dbt_args_restrict_the_run_to_the_range():
 
 
 # ------------------------------------------------------------------------ load
-duckdb = pytest.importorskip("duckdb")
+# Skip only the tests that need DuckDB or dbt. A module-level importorskip here
+# would skip the whole file, extract tests included, wherever DuckDB is absent.
+try:
+    import duckdb
+except ImportError:
+    duckdb = None
+try:
+    from dbt.cli import main as dbt_main
+except ImportError:
+    dbt_main = None
+
+needs_duckdb = pytest.mark.skipif(duckdb is None, reason="needs duckdb")
+needs_dbt = pytest.mark.skipif(duckdb is None or dbt_main is None,
+                               reason="needs duckdb and dbt (pip install -r dbt/requirements.txt)")
 
 
 def _raw(path):
@@ -91,6 +113,7 @@ def _raw(path):
         return con.sql("select * from raw.daily_sales").df()
 
 
+@needs_duckdb
 class TestLoad:
     def test_rerun_does_not_duplicate(self, tmp_path):
         wh = tmp_path / "wh.duckdb"
@@ -108,10 +131,9 @@ class TestLoad:
         load_partitions(f"duckdb:///{wh}", landing, FIRST, LAST)
 
         # The source system corrects the day: store 1's sales change, store 6's row is withdrawn.
-        path = partition_path(landing, day)
-        df = pd.read_csv(path, dtype=str, keep_default_na=False)
+        df = read_partition(landing, day)
         df.loc[df["Store"] == "1", "Sales"] = "12345"
-        df[df["Store"] != "6"].to_csv(path, index=False)
+        write_partition(landing, day, df[df["Store"] != "6"])
         load_partitions(f"duckdb:///{wh}", landing, day, day)
 
         raw = _raw(wh)
@@ -128,7 +150,8 @@ class TestLoad:
         """The range is one transaction: a bad day rolls back the good ones."""
         wh, landing = tmp_path / "wh.duckdb", tmp_path / "landing"
         extract_partitions(SOURCE, landing, FIRST, dt.date(2015, 1, 3))
-        partition_path(landing, dt.date(2015, 1, 3)).write_text("Store,Wrong\n1,2\n")
+        pq.write_table(pa.table({"Store": ["1"], "Wrong": ["2"]}),
+                       partition_path(landing, dt.date(2015, 1, 3)))
         with pytest.raises(ValueError, match="columns"):
             load_partitions(f"duckdb:///{wh}", landing, FIRST, dt.date(2015, 1, 3))
         load_partitions(f"duckdb:///{wh}", landing, FIRST, FIRST)
@@ -137,14 +160,13 @@ class TestLoad:
     def test_rejects_rows_from_another_day(self, tmp_path):
         landing = tmp_path / "landing"
         extract_partitions(SOURCE, landing, FIRST, dt.date(2015, 1, 2))
-        wrong = partition_path(landing, dt.date(2015, 1, 2))
-        wrong.write_bytes(partition_path(landing, FIRST).read_bytes())
+        wrong = Path(partition_path(landing, dt.date(2015, 1, 2)))
+        wrong.write_bytes(Path(partition_path(landing, FIRST)).read_bytes())
         with pytest.raises(ValueError, match="other dates"):
             load_partitions(f"duckdb:///{tmp_path / 'wh.duckdb'}", landing, dt.date(2015, 1, 2), dt.date(2015, 1, 2))
 
 
 # ------------------------------------------------------------------ end to end
-dbt_main = pytest.importorskip("dbt.cli.main")
 
 
 def _dbt(wh: Path, target_dir: Path, *extra: str, start=None, end=None, select=()) -> None:
@@ -179,6 +201,7 @@ def daily_warehouse(tmp_path):
     return wh, landing, tmp_path
 
 
+@needs_dbt
 class TestIncrementalBuild:
     def test_day_by_day_equals_full_rebuild(self, daily_warehouse):
         wh, landing, tmp = daily_warehouse
@@ -198,10 +221,9 @@ class TestIncrementalBuild:
         wh, landing, tmp = daily_warehouse
         before = _fact(wh)
         day = dt.date(2015, 1, 6)
-        path = partition_path(landing, day)
-        df = pd.read_csv(path, dtype=str, keep_default_na=False)
+        df = read_partition(landing, day)
         df.loc[df["Store"] == "1", "Sales"] = "12345"
-        df[df["Store"] != "6"].to_csv(path, index=False)
+        write_partition(landing, day, df[df["Store"] != "6"])
 
         load_partitions(f"duckdb:///{wh}", landing, day, day)
         _dbt(wh, tmp / "target", start=day, end=day)

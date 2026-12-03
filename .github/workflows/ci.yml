@@ -335,7 +335,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dbt and test dependencies
-        run: pip install -r dbt/requirements.txt pandas sqlalchemy pytest
+        run: pip install -r dbt/requirements.txt pandas sqlalchemy pytest pyarrow "moto[server]"
 
       - name: Fixture matches its generator
         run: |
@@ -351,8 +351,8 @@ jobs:
         run: |
           dbt docs generate --project-dir dbt --profiles-dir dbt --vars '{raw_dir: dbt/fixtures/raw}'
 
-      - name: Incremental loads and parity with build_feature_store.py
-        run: python -m pytest tests/test_incremental.py tests/test_dbt_parity.py -v
+      - name: Incremental loads, S3 landing zone, parity with build_feature_store.py
+        run: python -m pytest tests/test_incremental.py tests/test_landing_s3.py tests/test_dbt_parity.py -v
 
   # ------------------------------------------------------- serve-image
   # The demo stack and any real deployment use Dockerfile.serve, while the

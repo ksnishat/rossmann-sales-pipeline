@@ -1,4 +1,4 @@
-.PHONY: help install dev-install test lint format clean dvc-run dvc-repro dvc-push dvc-pull docker-build docker-up docker-down k8s-deploy k8s-undeploy stack stack-stop tls load-test dbt-build dbt-build-fixture dbt-build-postgres dbt-docs
+.PHONY: help install dev-install test lint format clean dvc-run dvc-repro dvc-push dvc-pull docker-build docker-up docker-down k8s-deploy k8s-undeploy stack stack-stop tls load-test dbt-build dbt-build-fixture dbt-build-postgres backfill-minio dbt-docs
 
 ## Show this help message
 help:
@@ -28,6 +28,12 @@ dbt-build-fixture:
 dbt-build-postgres:
 	DBT_TARGET=docker python src/scripts/backfill.py \
 		--warehouse postgresql+psycopg2://rossmann:changeme123@localhost:5433/rossmann
+
+## Backfill with the landing zone in the stack's MinIO (localhost:9000)
+backfill-minio:
+	ROSSMANN_S3_ENDPOINT=http://localhost:9000 AWS_ACCESS_KEY_ID=minioadmin \
+		AWS_SECRET_ACCESS_KEY=minioadmin python src/scripts/backfill.py \
+		--landing s3://landing/rossmann
 
 ## dbt: generate and serve the documentation site with the lineage graph
 dbt-docs:

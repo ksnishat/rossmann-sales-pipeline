@@ -135,11 +135,21 @@ make dbt-build-postgres              # daily partitions -> raw.daily_sales -> db
 ```
 
 `make dbt-build-postgres` runs `src/scripts/backfill.py`: it extracts one
-landing partition per day under `data/landing/`, replaces each day in
-`raw.daily_sales`, then runs `dbt build` for the range. In the compose stack the
-`rossmann_daily_ingest` DAG does the same one day at a time; the containers
-mount `./dbt`, `./data/landing` and `./rossmann-store-sales` for it, and the
-Airflow image carries dbt in its own virtualenv (`DBT_BIN`).
+Parquet landing partition per day under `data/landing/`, replaces each day in
+`raw.daily_sales`, then runs `dbt build` for the range. `make backfill-minio`
+does the same with the landing zone in the stack's MinIO.
+
+In the compose stack the `rossmann_daily_ingest` DAG does it one day at a time,
+landing in `s3://landing/rossmann` on MinIO. The containers get
+`ROSSMANN_S3_ENDPOINT` and the MinIO credentials, mount `./dbt` and
+`./rossmann-store-sales`, and the Airflow image carries dbt in its own
+virtualenv (`DBT_BIN`).
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `ROSSMANN_LANDING_DIR` | Landing zone: a folder or `s3://bucket/prefix` | `data/landing` |
+| `ROSSMANN_S3_ENDPOINT` | S3 endpoint for MinIO; unset means AWS | unset |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` | S3 credentials | — / — / `us-east-1` |
 
 The `docker` target reads `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`,
 `POSTGRES_PASSWORD` and `POSTGRES_DB`, defaulting to the compose values. The

@@ -13,6 +13,10 @@ Examples (from the repository root)::
     # Reprocess one week after a corrected source file
     python src/scripts/backfill.py --start 2015-03-02 --end 2015-03-08
 
+    # Landing zone in MinIO instead of a local folder
+    ROSSMANN_S3_ENDPOINT=http://localhost:9000 AWS_ACCESS_KEY_ID=minioadmin \\
+        AWS_SECRET_ACCESS_KEY=minioadmin python src/scripts/backfill.py --landing s3://landing/rossmann
+
     # Into the compose Postgres
     DBT_TARGET=docker python src/scripts/backfill.py \\
         --warehouse postgresql+psycopg2://rossmann:changeme123@localhost:5433/rossmann
@@ -42,7 +46,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--source", default=os.getenv("ROSSMANN_SOURCE_CSV", "rossmann-store-sales/train.csv"),
                         help="Source system export (default: the Kaggle train.csv)")
     parser.add_argument("--landing", default=os.getenv("ROSSMANN_LANDING_DIR", "data/landing"),
-                        help="Landing zone root")
+                        help="Landing zone: a folder or s3://bucket/prefix (Parquet partitions)")
     parser.add_argument("--warehouse", default=None,
                         help="duckdb:///path or a SQLAlchemy URL. Default: the DuckDB file the dbt dev target uses")
     parser.add_argument("--start", help="First day (default: earliest date in the source)")

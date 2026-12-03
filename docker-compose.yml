@@ -324,7 +324,12 @@ services:
       - ROSSMANN_MODEL_DIR=/opt/airflow/models
       # Daily ingest (dags/daily_ingest_pipeline.py) and the dbt build.
       - ROSSMANN_SOURCE_CSV=/opt/airflow/source/train.csv
-      - ROSSMANN_LANDING_DIR=/opt/airflow/landing
+      # Landing zone: Parquet partitions in the stack's MinIO (bucket created on first write).
+      - ROSSMANN_LANDING_DIR=s3://landing/rossmann
+      - ROSSMANN_S3_ENDPOINT=http://minio:9000
+      - AWS_ACCESS_KEY_ID=minioadmin
+      - AWS_SECRET_ACCESS_KEY=minioadmin
+      - AWS_REGION=us-east-1
       - ROSSMANN_DBT_DIR=/opt/airflow/dbt
       - DBT_TARGET=docker
       - POSTGRES_HOST=postgres
@@ -346,7 +351,6 @@ services:
       # serving would not change.
       - ./models:/opt/airflow/models
       - ./dbt:/opt/airflow/dbt
-      - ./data/landing:/opt/airflow/landing
       - ./rossmann-store-sales:/opt/airflow/source:ro
     ports:
       - "8083:8080"
@@ -395,7 +399,12 @@ services:
       - ROSSMANN_MODEL_DIR=/opt/airflow/models
       # Daily ingest (dags/daily_ingest_pipeline.py) and the dbt build.
       - ROSSMANN_SOURCE_CSV=/opt/airflow/source/train.csv
-      - ROSSMANN_LANDING_DIR=/opt/airflow/landing
+      # Landing zone: Parquet partitions in the stack's MinIO (bucket created on first write).
+      - ROSSMANN_LANDING_DIR=s3://landing/rossmann
+      - ROSSMANN_S3_ENDPOINT=http://minio:9000
+      - AWS_ACCESS_KEY_ID=minioadmin
+      - AWS_SECRET_ACCESS_KEY=minioadmin
+      - AWS_REGION=us-east-1
       - ROSSMANN_DBT_DIR=/opt/airflow/dbt
       - DBT_TARGET=docker
       - POSTGRES_HOST=postgres
@@ -414,7 +423,6 @@ services:
       # serving would not change.
       - ./models:/opt/airflow/models
       - ./dbt:/opt/airflow/dbt
-      - ./data/landing:/opt/airflow/landing
       - ./rossmann-store-sales:/opt/airflow/source:ro
     command: scheduler
     depends_on:

@@ -22,7 +22,7 @@ An **end-to-end Machine Learning solution** to predict **daily sales** for Rossm
 
 ---
 
-**At a glance** — MAE **796.33** · R² **0.851** · dbt star schema with 36 data tests · idempotent daily loads · 138 unit tests · 14 CI jobs · HistGradientBoosting + MLflow + Plotly Dash
+**At a glance** — MAE **796.33** · R² **0.851** · dbt star schema with 36 data tests · idempotent daily loads into a Parquet landing zone on MinIO · 145 unit tests · 14 CI jobs · HistGradientBoosting + MLflow + Plotly Dash
 
 ### What it does
 
@@ -164,7 +164,7 @@ the result:
 
 | Step | What it does | Why a rerun is safe |
 |---|---|---|
-| **Extract** | Copies the day's rows from the source system to `data/landing/sales/sales_date=YYYY-MM-DD/sales.csv`, values as delivered | Written to a temporary file and renamed: never half a partition. A day with no rows gets an empty partition, so "nothing arrived" is not confused with "not extracted" |
+| **Extract** | Writes the day's rows as Parquet to `<landing>/sales/sales_date=YYYY-MM-DD/part-0.parquet`, every column stored as text exactly as delivered. `<landing>` is a local folder or an S3 bucket (MinIO in the compose stack) | On disk: written to a temporary file and renamed. On S3: an object appears only once its upload completes. Never half a partition. A day with no rows gets an empty partition, so "nothing arrived" is not confused with "not extracted" |
 | **Load** | Replaces that day in `raw.daily_sales`: delete the partition, insert the file | One transaction per range; a missing partition or a file holding another day's rows fails the task instead of loading the wrong thing |
 | **Transform** | `dbt build` for that date only; `fact_daily_sales` is incremental with `delete+insert` keyed on the date | The date is overwritten as a whole, so a corrected partition replaces the old rows, including rows that were withdrawn |
 
@@ -182,18 +182,44 @@ python src/scripts/backfill.py                                  # full history
 python src/scripts/backfill.py --start 2015-03-02 --end 2015-03-08  # reprocess a week
 ```
 
-**Measured on the full history** (DuckDB, laptop): a backfill of all 942
-partitions (1,017,209 rows) takes 24 s; rerunning one day takes 7 s and leaves
-0 duplicate store-days; the training table still matches the pre-dbt pipeline
-exactly. The DAG was run under Airflow 2.9.3 (`airflow dags test`) for two
-dates and a rerun of the first, which is how a missing dependency in the
-daily dbt selection was found and fixed.
+**The landing zone is a Hive-partitioned Parquet dataset**, so any engine can
+query it directly and prune by date, without going through the warehouse:
+
+```sql
+-- DuckDB, straight from the landing zone (local path or s3://)
+select count(*), sum(cast(Sales as int))
+from read_parquet('data/landing/sales/*/*.parquet', hive_partitioning = true)
+where sales_date between '2015-07-01' and '2015-07-31';
+```
+
+In the compose stack the DAG writes to `s3://landing/rossmann` in MinIO
+(`ROSSMANN_S3_ENDPOINT=http://minio:9000`); the bucket is created on first
+write. S3 access uses pyarrow's own filesystem, so there is no extra
+dependency.
+
+**Measured on the full history** (DuckDB warehouse, laptop):
+
+| | |
+|---|---|
+| Backfill, local Parquet landing | 942 partitions, 1,017,209 rows in 25 s |
+| Backfill, S3 landing (local S3 server) | same data in 74 s |
+| Landing zone size | 18.7 MB of Parquet vs 38.1 MB of source CSV (51% smaller, with every column kept as text) |
+| One-day rerun | 7 s, 0 duplicate store-days afterwards |
+| Query one month straight from the zone | 0.04 s |
+| Training table vs the pre-dbt pipeline | identical; production model MAE 796.36 |
+
+The DAG was run under Airflow 2.9.3 (`airflow dags test`) for two dates and a
+rerun of the first, with the landing zone both on disk and on S3. The first
+attempt found a missing dependency in the daily dbt selection, since fixed.
 
 `tests/test_incremental.py` checks the properties above on the fixture:
 reruns change nothing, a corrected day (one value changed, one row withdrawn)
 replaces only that day, a day-by-day build equals a full rebuild, a run touches
 only its own dates (this test fails if the date filter is removed), and the
-default lookback reprocesses only the last days.
+default lookback reprocesses only the last days. `tests/test_landing_s3.py`
+runs extract and load against a local S3 server (moto, the same API MinIO
+speaks): identical round trip, Hive layout in the bucket, idempotent loads that
+record each row's `s3://` source, and a missing object failing the load.
 
 ### Verified results
 
@@ -314,7 +340,7 @@ systems are *production-shaped*, not production-grade.
 
 | | |
 |---|---|
-| Unit tests | **138** (8 integration tests run against the live stack) |
+| Unit tests | **145** (8 integration tests run against the live stack) |
 | CI jobs | **14**: 3.10 + 3.11 matrix, ruff, mypy, Bandit, pip-audit, Trivy SARIF, Terraform validate, Docker build-and-serve, Helm deploy, README-count check, dbt build + parity |
 
 ## Roadmap
@@ -325,9 +351,9 @@ systems are *production-shaped*, not production-grade.
    next candidate.
 2. **Serve quantiles, not a point.** Return P10 / P50 / P90 so a planner sees
    the uncertainty the single MAE figure hides.
-3. **Land Parquet in MinIO.** Partitions are CSV on local disk. Parquet in
-   the MinIO the stack already runs, read directly by DuckDB, would show
-   columnar storage and object-store partitioning.
+3. **Read the landing zone with Spark.** The same daily aggregation as
+   `fact_daily_sales`, run by PySpark over the Parquet zone, to compare the two
+   engines on identical input.
 4. **Stream the sales feed.** Sales arrive as a batch CSV. A Kafka topic feeding
    the feature store would cover the streaming gap that German Data Engineering
    postings name explicitly. None exists yet.

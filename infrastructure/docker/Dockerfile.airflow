@@ -57,7 +57,8 @@ RUN pip install --no-cache-dir \
     joblib \
     mlflow \
     boto3 \
-    requests
+    requests \
+    "pyarrow>=14"
 
 # dbt in its own virtualenv: dbt-core needs SQLAlchemy 2 and newer protobuf than
 # Airflow 2.9 allows, so installing it next to Airflow would break one of them.
