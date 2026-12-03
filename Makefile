@@ -1,4 +1,4 @@
-.PHONY: help install dev-install test lint format clean dvc-run dvc-repro dvc-push dvc-pull docker-build docker-up docker-down k8s-deploy k8s-undeploy stack stack-stop tls load-test
+.PHONY: help install dev-install test lint format clean dvc-run dvc-repro dvc-push dvc-pull docker-build docker-up docker-down k8s-deploy k8s-undeploy stack stack-stop tls load-test dbt-build dbt-build-fixture dbt-build-postgres dbt-docs
 
 ## Show this help message
 help:
@@ -14,6 +14,23 @@ install:
 dev-install:
 	pip install -r requirements.txt
 	pip install pytest pytest-cov ruff mypy pre-commit
+
+## dbt: build models and run data tests on the full Kaggle data (DuckDB)
+dbt-build:
+	dbt build --project-dir dbt --profiles-dir dbt
+
+## dbt: build and test on the small synthetic fixture (what CI runs)
+dbt-build-fixture:
+	dbt build --project-dir dbt --profiles-dir dbt --vars '{raw_dir: dbt/fixtures/raw}'
+
+## dbt: build into the compose Postgres, writing train_cleaned for training
+dbt-build-postgres:
+	dbt build --project-dir dbt --profiles-dir dbt --target docker
+
+## dbt: generate and serve the documentation site with the lineage graph
+dbt-docs:
+	dbt docs generate --project-dir dbt --profiles-dir dbt
+	dbt docs serve --project-dir dbt --profiles-dir dbt
 
 ## Run tests
 test:

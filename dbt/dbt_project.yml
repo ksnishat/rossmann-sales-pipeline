@@ -1,0 +1,33 @@
+name: rossmann
+version: "1.0.0"
+config-version: 2
+profile: rossmann
+
+# Run from the repository root:
+#   dbt build --project-dir dbt --profiles-dir dbt
+# Paths below are relative to this file.
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+target-path: "target"
+clean-targets: ["target", "logs"]
+
+vars:
+  # Folder holding the raw Kaggle CSVs (train.csv, store.csv), relative to the
+  # directory dbt is run from. Only the DuckDB target reads files directly;
+  # the Postgres target reads the tables load_data.py creates.
+  raw_dir: rossmann-store-sales
+
+models:
+  rossmann:
+    # Layers land in their own schemas (see macros/generate_schema_name.sql).
+    staging:
+      +schema: staging
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+    ml:
+      # No custom schema: train_model.py reads `train_cleaned` from the
+      # target schema (public on Postgres), exactly as before dbt.
+      +materialized: table

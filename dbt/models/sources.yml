@@ -1,0 +1,19 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Kaggle Rossmann Store Sales, as delivered. On Postgres these are the
+      tables src/scripts/load_data.py creates; on DuckDB the CSVs are read in
+      place. Every column is read as text and typed in staging, because the
+      CSV mixes `0` and `"0"` in StateHoliday and quotes numeric flags.
+    schema: public
+    config:
+      meta:
+        # dbt-duckdb only: read the file directly. Ignored by Postgres.
+        external_location: "read_csv('{{ var('raw_dir') }}/{name}.csv', header = true, all_varchar = true)"
+    tables:
+      - name: train
+        description: One row per store per day, 2013-01-01 to 2015-07-31, including closed days.
+      - name: store
+        description: One row per store with type, assortment, competition and promotion metadata.

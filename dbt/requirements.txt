@@ -1,0 +1,7 @@
+# dbt for the transformation layer. Kept out of pyproject.toml so the serving
+# image and the main test environment do not carry it.
+#   pip install -r dbt/requirements.txt
+dbt-core==1.12.8
+dbt-duckdb==1.11.1
+dbt-postgres==1.11.0
+duckdb==1.5.6

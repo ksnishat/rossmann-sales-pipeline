@@ -99,3 +99,10 @@ infrastructure/tls/*.crt
 !models/production_model.pkl
 !models/model_columns.pkl
 !models/drift_baseline.json
+
+# dbt build output and local DuckDB warehouse
+dbt/target/
+dbt/logs/
+dbt/.user.yml
+dbt/*.duckdb
+dbt/*.duckdb.wal

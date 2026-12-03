@@ -1,0 +1,49 @@
+version: 2
+
+models:
+  - name: stg_sales
+    description: Raw daily sales, typed and renamed. Closed days included.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [store_id, sales_date]
+    columns:
+      - name: store_id
+        data_tests: [not_null]
+      - name: sales_date
+        data_tests: [not_null]
+      - name: day_of_week
+        description: Kaggle's DayOfWeek. tests/assert_day_of_week_is_iso.sql checks it equals the ISO weekday of sales_date.
+      - name: sales
+        data_tests: [not_null, non_negative]
+      - name: customers
+        data_tests: [not_null, non_negative]
+      - name: state_holiday_code
+        description: "0 = none, a = public holiday, b = Easter, c = Christmas."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["0", "a", "b", "c"]
+
+  - name: stg_stores
+    description: Store metadata, typed and renamed.
+    columns:
+      - name: store_id
+        data_tests: [unique, not_null]
+      - name: store_type
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["a", "b", "c", "d"]
+      - name: assortment
+        description: "a = basic, b = extra, c = extended."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["a", "b", "c"]
+      - name: competition_distance_m
+        description: Metres to the nearest competitor. NULL when none is recorded.
+        data_tests: [non_negative]

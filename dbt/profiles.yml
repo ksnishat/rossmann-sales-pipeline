@@ -1,0 +1,22 @@
+# Two targets over the same models:
+#   dev    — DuckDB file, reads the raw CSVs directly. Runs anywhere, used by CI.
+#   docker — the compose Postgres, reads the raw tables load_data.py creates and
+#            writes train_cleaned where train_model.py reads it.
+# Select with DBT_TARGET or --target.
+rossmann:
+  target: "{{ env_var('DBT_TARGET', 'dev') }}"
+  outputs:
+    dev:
+      type: duckdb
+      path: "{{ env_var('DBT_DUCKDB_PATH', 'dbt/rossmann.duckdb') }}"
+      schema: main
+      threads: 4
+    docker:
+      type: postgres
+      host: "{{ env_var('POSTGRES_HOST', 'localhost') }}"
+      port: "{{ env_var('POSTGRES_PORT', '5433') | as_number }}"
+      user: "{{ env_var('POSTGRES_USER', 'rossmann') }}"
+      password: "{{ env_var('POSTGRES_PASSWORD', 'changeme123') }}"
+      dbname: "{{ env_var('POSTGRES_DB', 'rossmann') }}"
+      schema: public
+      threads: 4

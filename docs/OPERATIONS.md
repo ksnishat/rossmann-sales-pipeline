@@ -29,7 +29,9 @@ conda activate rossmann-sales-env
 ### 2. Database Setup
 ```bash
 docker compose up -d postgres
-python src/scripts/build_feature_store.py
+python src/scripts/load_data.py
+pip install -r dbt/requirements.txt
+make dbt-build-postgres
 ```
 
 ### 3. Run API and Dashboards
@@ -123,13 +125,22 @@ The reload step calls `POST /admin/reload-model`, disabled unless
 `ENABLE_MODEL_RELOAD=true`.
 
 ### Building the feature store
-`train_model.py` reads `SELECT * FROM train_cleaned`, which nothing created
-before. Build it after loading the raw tables:
+`train_model.py` reads `SELECT * FROM train_cleaned`. The dbt project builds it,
+along with the staging views and the star-schema marts, after the raw tables
+are loaded:
 
 ```bash
-python src/scripts/load_data.py           # train + store tables
-python src/scripts/build_feature_store.py # train_cleaned
+python src/scripts/load_data.py                                     # train + store tables
+dbt build --project-dir dbt --profiles-dir dbt --target docker      # or: make dbt-build-postgres
 ```
+
+The `docker` target reads `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`,
+`POSTGRES_PASSWORD` and `POSTGRES_DB`, defaulting to the compose values. The
+`dev` target (the default) uses a local DuckDB file and reads the CSVs in
+`rossmann-store-sales/` directly, so no database is needed.
+
+`src/scripts/build_feature_store.py` is the pandas version dbt replaced. It is
+kept because `tests/test_dbt_parity.py` compares the two.
 
 ## Project Structure
 ```plaintext

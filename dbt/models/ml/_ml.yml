@@ -1,0 +1,23 @@
+version: 2
+
+models:
+  - name: train_cleaned
+    description: >
+      Training table for src/scripts/train_model.py: open days with positive
+      sales, Kaggle column names, flags as 0/1. Replaces
+      src/scripts/build_feature_store.py; tests/test_dbt_parity.py checks the
+      two produce identical rows.
+    columns:
+      - name: Store
+        quote: true
+        data_tests: [not_null]
+      - name: Date
+        quote: true
+        data_tests: [not_null]
+      - name: Sales
+        quote: true
+        data_tests: [not_null]
+      - name: CompetitionDistance
+        quote: true
+        description: NULL filled with twice the largest observed distance (no competitor in range).
+        data_tests: [not_null]

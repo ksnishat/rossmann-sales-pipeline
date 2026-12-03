@@ -1,5 +1,9 @@
 """Build the ``train_cleaned`` feature table the training script reads.
 
+Superseded by the dbt model ``dbt/models/ml/train_cleaned.sql``. Kept as the
+reference implementation: ``tests/test_dbt_parity.py`` checks the dbt model
+produces exactly what this script does.
+
 ``train_model.py`` reads ``SELECT * FROM train_cleaned``, but nothing in the
 repository created that table: the DVC pipeline writes CSV files while training
 reads Postgres, so a fresh clone could not retrain. This script closes that gap.

@@ -1,0 +1,44 @@
+version: 2
+
+models:
+  - name: dim_store
+    description: One row per store. Competition and Promo2 metadata, with NULLs kept honest.
+    columns:
+      - name: store_id
+        data_tests: [unique, not_null]
+      - name: has_nearby_competitor
+        description: False when the source records no competitor distance.
+
+  - name: dim_date
+    description: One row per calendar day of the sales history.
+    columns:
+      - name: date_day
+        data_tests: [unique, not_null]
+
+  - name: fact_daily_sales
+    description: >
+      Grain: one row per store per calendar day, closed days included.
+      Joins to dim_store on store_id and dim_date on sales_date.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [store_id, sales_date]
+    columns:
+      - name: store_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_store')
+                field: store_id
+      - name: sales_date
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: sales
+        data_tests: [not_null, non_negative]
+      - name: sales_per_customer
+        description: NULL on days with no customers.
