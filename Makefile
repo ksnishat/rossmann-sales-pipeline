@@ -15,17 +15,19 @@ dev-install:
 	pip install -r requirements.txt
 	pip install pytest pytest-cov ruff mypy pre-commit
 
-## dbt: build models and run data tests on the full Kaggle data (DuckDB)
+## Backfill the full Kaggle history into DuckDB: extract, load, dbt build
 dbt-build:
-	dbt build --project-dir dbt --profiles-dir dbt
+	python src/scripts/backfill.py
 
-## dbt: build and test on the small synthetic fixture (what CI runs)
+## Backfill the small synthetic fixture (what CI runs)
 dbt-build-fixture:
-	dbt build --project-dir dbt --profiles-dir dbt --vars '{raw_dir: dbt/fixtures/raw}'
+	python src/scripts/backfill.py --source dbt/fixtures/raw/train.csv \
+		--landing data/landing-fixture --raw-dir dbt/fixtures/raw
 
-## dbt: build into the compose Postgres, writing train_cleaned for training
+## Backfill into the compose Postgres, writing train_cleaned for training
 dbt-build-postgres:
-	dbt build --project-dir dbt --profiles-dir dbt --target docker
+	DBT_TARGET=docker python src/scripts/backfill.py \
+		--warehouse postgresql+psycopg2://rossmann:changeme123@localhost:5433/rossmann
 
 ## dbt: generate and serve the documentation site with the lineage graph
 dbt-docs:

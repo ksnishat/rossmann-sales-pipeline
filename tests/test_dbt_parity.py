@@ -32,7 +32,13 @@ TEXT_COLUMNS = ["StateHoliday", "StoreType", "Assortment"]
 
 @pytest.fixture(scope="module")
 def dbt_table(tmp_path_factory):
+    from src.scripts.incremental import extract_partitions, load_partitions
+
     warehouse = tmp_path_factory.mktemp("dbt") / "fixture.duckdb"
+    landing = warehouse.parent / "landing"
+    # The same path production data takes: daily partitions into raw.daily_sales.
+    extract_partitions(FIXTURE / "train.csv", landing, "2015-01-01", "2015-03-11")
+    load_partitions(f"duckdb:///{warehouse}", landing, "2015-01-01", "2015-03-11")
     mp = pytest.MonkeyPatch()
     mp.setenv("DBT_DUCKDB_PATH", str(warehouse))
     mp.setenv("DBT_TARGET", "dev")

@@ -130,9 +130,16 @@ along with the staging views and the star-schema marts, after the raw tables
 are loaded:
 
 ```bash
-python src/scripts/load_data.py                                     # train + store tables
-dbt build --project-dir dbt --profiles-dir dbt --target docker      # or: make dbt-build-postgres
+python src/scripts/load_data.py      # store table (and the legacy train table)
+make dbt-build-postgres              # daily partitions -> raw.daily_sales -> dbt build
 ```
+
+`make dbt-build-postgres` runs `src/scripts/backfill.py`: it extracts one
+landing partition per day under `data/landing/`, replaces each day in
+`raw.daily_sales`, then runs `dbt build` for the range. In the compose stack the
+`rossmann_daily_ingest` DAG does the same one day at a time; the containers
+mount `./dbt`, `./data/landing` and `./rossmann-store-sales` for it, and the
+Airflow image carries dbt in its own virtualenv (`DBT_BIN`).
 
 The `docker` target reads `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`,
 `POSTGRES_PASSWORD` and `POSTGRES_DB`, defaulting to the compose values. The

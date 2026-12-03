@@ -322,6 +322,13 @@ services:
       - DATABASE_URL=postgresql://rossmann:changeme123@postgres:5432/rossmann
       - ROSSMANN_SRC=/opt/airflow/src
       - ROSSMANN_MODEL_DIR=/opt/airflow/models
+      # Daily ingest (dags/daily_ingest_pipeline.py) and the dbt build.
+      - ROSSMANN_SOURCE_CSV=/opt/airflow/source/train.csv
+      - ROSSMANN_LANDING_DIR=/opt/airflow/landing
+      - ROSSMANN_DBT_DIR=/opt/airflow/dbt
+      - DBT_TARGET=docker
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
     volumes:
       - ./dags:/opt/airflow/dags
       # Mount src OUTSIDE the dags directory. Airflow scans everything under
@@ -338,6 +345,9 @@ services:
       # model somewhere the API cannot see — promotion would succeed and
       # serving would not change.
       - ./models:/opt/airflow/models
+      - ./dbt:/opt/airflow/dbt
+      - ./data/landing:/opt/airflow/landing
+      - ./rossmann-store-sales:/opt/airflow/source:ro
     ports:
       - "8083:8080"
     command: webserver
@@ -383,6 +393,13 @@ services:
       - DATABASE_URL=postgresql://rossmann:changeme123@postgres:5432/rossmann
       - ROSSMANN_SRC=/opt/airflow/src
       - ROSSMANN_MODEL_DIR=/opt/airflow/models
+      # Daily ingest (dags/daily_ingest_pipeline.py) and the dbt build.
+      - ROSSMANN_SOURCE_CSV=/opt/airflow/source/train.csv
+      - ROSSMANN_LANDING_DIR=/opt/airflow/landing
+      - ROSSMANN_DBT_DIR=/opt/airflow/dbt
+      - DBT_TARGET=docker
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
       # The retraining DAG calls /admin/reload-model and /monitoring, both of
       # which enforce X-API-Key. Without this the DAG got a 401 and failed.
       # Must match the API_KEY the serving API was started with.
@@ -396,6 +413,9 @@ services:
       # model somewhere the API cannot see — promotion would succeed and
       # serving would not change.
       - ./models:/opt/airflow/models
+      - ./dbt:/opt/airflow/dbt
+      - ./data/landing:/opt/airflow/landing
+      - ./rossmann-store-sales:/opt/airflow/source:ro
     command: scheduler
     depends_on:
       - airflow-webserver

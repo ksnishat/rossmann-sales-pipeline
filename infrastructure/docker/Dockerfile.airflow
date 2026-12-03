@@ -59,6 +59,14 @@ RUN pip install --no-cache-dir \
     boto3 \
     requests
 
+# dbt in its own virtualenv: dbt-core needs SQLAlchemy 2 and newer protobuf than
+# Airflow 2.9 allows, so installing it next to Airflow would break one of them.
+# The DAGs call it through DBT_BIN.
+COPY dbt/requirements.txt /tmp/dbt-requirements.txt
+RUN python -m venv /home/airflow/dbt-venv && \
+    /home/airflow/dbt-venv/bin/pip install --no-cache-dir -r /tmp/dbt-requirements.txt
+ENV DBT_BIN=/home/airflow/dbt-venv/bin/dbt
+
 # Training exports the promoted model here. Docker initialises a fresh named
 # volume from the image's directory contents and ownership, so creating it as
 # the airflow user means the volume is writable without a manual chown.

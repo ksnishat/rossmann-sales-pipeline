@@ -1,8 +1,13 @@
 # FILE: dags/retraining_pipeline.py
 """Scheduled retraining for the Rossmann sales forecaster.
 
-Flow: retrain -> promote the best run to production -> reload the serving model
--> report drift.
+Flow: rebuild the training table with dbt -> retrain -> promote the best run to
+production -> reload the serving model -> report drift.
+
+Daily sales arrive through rossmann_daily_ingest, which keeps the dbt marts
+current. Rebuilding train_cleaned here, rather than daily, means a week of new
+days reaches the model in one step and every data test on the training table
+runs before the model sees it.
 
 Every project import is inside the task callables. A module-level import of
 sklearn or sqlalchemy means a dependency problem makes the DAG file fail to
@@ -22,6 +27,14 @@ from airflow.operators.python import PythonOperator
 # mounting src inside it makes Airflow try to parse every project module as a
 # DAG and report import errors.
 sys.path.append(os.getenv("ROSSMANN_SRC", "/opt/airflow/src"))
+
+
+def build_training_table(**context):
+    """Rebuild train_cleaned and everything it depends on; data tests gate it."""
+    from scripts.incremental import run_dbt
+
+    run_dbt("build", select=["+train_cleaned"])
+    return {"status": "built", "ds": context["ds"]}
 
 
 def retrain_model(**context):
@@ -137,6 +150,11 @@ with DAG(
     catchup=False,
     tags=["rossmann", "mlops"],
 ) as dag:
+    build_table_task = PythonOperator(
+        task_id="build_training_table",
+        python_callable=build_training_table,
+    )
+
     train_task = PythonOperator(
         task_id="retrain_model",
         python_callable=retrain_model,
@@ -157,4 +175,4 @@ with DAG(
         python_callable=report_drift,
     )
 
-    train_task >> promote_task >> reload_task >> drift_task
+    build_table_task >> train_task >> promote_task >> reload_task >> drift_task

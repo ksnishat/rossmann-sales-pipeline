@@ -317,11 +317,12 @@ jobs:
         run: uv run --frozen python .github/scripts/check_readme_counts.py
 
   # ---------------------------------------------------------------- dbt
-  # The transformation layer. Builds every model and runs every data test on a
-  # synthetic fixture (the Kaggle data is not in the repository), then checks
-  # the training table matches what build_feature_store.py produces.
+  # The data pipeline on a synthetic fixture (the Kaggle data is not in the
+  # repository): daily partitions are extracted and loaded, dbt builds every
+  # model and runs every data test, then the tests check incremental runs are
+  # idempotent and the training table matches build_feature_store.py.
   dbt:
-    name: dbt build and parity
+    name: dbt, incremental loads and parity
     runs-on: ubuntu-latest
     env:
       DBT_TARGET: dev
@@ -341,16 +342,17 @@ jobs:
           python tools/make_dbt_fixture.py
           git diff --exit-code dbt/fixtures
 
-      - name: dbt build (models + data tests)
+      - name: Backfill the fixture (extract, load, dbt build + data tests)
         run: |
-          dbt build --project-dir dbt --profiles-dir dbt --vars '{raw_dir: dbt/fixtures/raw}'
+          python src/scripts/backfill.py --source dbt/fixtures/raw/train.csv \
+            --landing "$RUNNER_TEMP/landing" --raw-dir dbt/fixtures/raw
 
       - name: dbt docs generate
         run: |
           dbt docs generate --project-dir dbt --profiles-dir dbt --vars '{raw_dir: dbt/fixtures/raw}'
 
-      - name: Parity with build_feature_store.py
-        run: python -m pytest tests/test_dbt_parity.py -v
+      - name: Incremental loads and parity with build_feature_store.py
+        run: python -m pytest tests/test_incremental.py tests/test_dbt_parity.py -v
 
   # ------------------------------------------------------- serve-image
   # The demo stack and any real deployment use Dockerfile.serve, while the
